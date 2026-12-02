@@ -1,0 +1,25 @@
+<!doctype html>
+<!-- Benign test page for the Phantom in-app browser (Cantina #304 follow-up).
+     It renders visible, interactive content, then keeps image requests open so the page's
+     load event is delayed. Static hosting is enough: put it on any public https site you
+     control (for example GitHub Pages). -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Load-hold test page</title>
+<body style="background:#fff;color:#111;font:20px sans-serif;padding:24px">
+  <h2>Test page: content is visible and interactive</h2>
+  <p>This page still has image requests open, so it has not finished loading.</p>
+  <p>Page origin: <b id="o"></b></p>
+  <p>Seconds since first paint: <b id="t">0</b></p>
+  <input placeholder="type here to show the page is interactive" style="width:100%;font-size:18px;padding:8px">
+  <script>
+    document.getElementById('o').textContent = location.origin;
+    var s = 0;
+    setInterval(function () { document.getElementById('t').textContent = ++s; }, 1000);
+  </script>
+  <!-- 1) A public test endpoint that streams for 10 s (its maximum). -->
+  <img src="https://httpbin.org/drip?duration=10&numbytes=10&code=200&delay=0" width="1" height="1" alt="">
+  <!-- 2) An address in a reserved documentation range (RFC 5737) that never answers, so the
+          request stays pending until the browser's own connect timeout (minutes). -->
+  <img src="https://192.0.2.1/pending.png" width="1" height="1" alt="">
+</body>
