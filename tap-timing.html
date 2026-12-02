@@ -1,0 +1,151 @@
+<!doctype html>
+<!-- Research test page for a wallet in-app browser.
+     It shows that an approval prompt can be approved by a tap that was aimed at this page.
+     It only talks to the visitor's own wallet. By default it asks to connect and to sign two harmless
+     text messages. Nothing the wallet returns is sent anywhere.
+
+     Optional steps, switched on in the address:
+       ?permit  also asks for an ERC-20 permit signature with harmless values: 1 unit (0.000001) of USDC,
+                spender = the public Permit2 contract, deadline 10 minutes. The signature is not sent anywhere.
+       ?tx      also fetches a recent blockhash from a public Solana RPC and asks the wallet to sign, not send,
+                a transfer of 0 lamports from the connected account to itself.
+     Both can be combined: ?permit&tx -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Tap timing test</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #fff; color: #111; font: 15px/1.4 sans-serif; overflow: hidden; }
+  #top { padding: 12px 14px; }
+  #log { white-space: pre-wrap; word-break: break-all; font: 13px/1.4 monospace; margin: 10px 0 0; }
+  /* The button sits where the wallet's Confirm button appears (lower right). */
+  #btn { position: fixed; right: 4.5%; bottom: 120px; width: 44%; height: 50px; border-radius: 25px;
+         background: #1565c0; color: #fff; display: flex; align-items: center; justify-content: center;
+         font: 600 18px sans-serif; -webkit-user-select: none; user-select: none; }
+</style>
+<div id="top">
+  <b>Tap timing test.</b> Tap the blue button at a steady pace, about once a second, and keep tapping.
+  <div>Taps that reached this page: <b id="n">0</b></div>
+  <pre id="log"></pre>
+</div>
+<div id="btn">TAP HERE</div>
+<script>
+(function () {
+  var logEl = document.getElementById('log'), nEl = document.getElementById('n');
+  var flags = location.search.slice(1).split(/[&=]/);
+  var withPermit = flags.indexOf('permit') >= 0, withTx = flags.indexOf('tx') >= 0;
+  function out(s) { logEl.textContent += s + '\n'; }
+  function hex(bytes) { var o = ''; for (var i = 0; i < bytes.length; i++) o += bytes[i].toString(16).padStart(2, '0'); return o; }
+  function strHex(s) { var o = '0x'; for (var i = 0; i < s.length; i++) o += s.charCodeAt(i).toString(16).padStart(2, '0'); return o; }
+  function sol() { return window.phantom && window.phantom.solana; }
+  function eth() { return window.phantom && window.phantom.ethereum; }
+  async function ethAccount() {
+    var a = await eth().request({ method: 'eth_accounts' });
+    if (!a.length) a = await eth().request({ method: 'eth_requestAccounts' });
+    return a[0];
+  }
+
+  // ---- helpers for the optional Solana transaction step: a harmless transaction built by hand ----
+  var A58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz', blockhash = null;
+  function b58dec(s) {
+    var bytes = [0], i, j, c, carry;
+    for (i = 0; i < s.length; i++) {
+      c = A58.indexOf(s[i]); if (c < 0) throw new Error('bad base58');
+      for (j = 0; j < bytes.length; j++) bytes[j] *= 58;
+      bytes[0] += c; carry = 0;
+      for (j = 0; j < bytes.length; j++) { bytes[j] += carry; carry = bytes[j] >> 8; bytes[j] &= 0xff; }
+      while (carry) { bytes.push(carry & 0xff); carry >>= 8; }
+    }
+    for (i = 0; i < s.length && s[i] === '1'; i++) bytes.push(0);
+    return new Uint8Array(bytes.reverse());
+  }
+  async function refreshBlockhash() {
+    try {
+      var r = await fetch('https://solana-rpc.publicnode.com', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getLatestBlockhash', params: [{ commitment: 'finalized' }] })
+      });
+      blockhash = b58dec((await r.json()).result.value.blockhash);
+    } catch (e) { /* keep the previous one */ }
+  }
+  // System Program transfer of 0 lamports from the connected account to itself. It is only signed, never sent.
+  function selfTransfer(payer) {
+    var m = [1, 0, 1, 2], i;                       // header (1 signer, 1 read-only program), 2 account keys
+    for (i = 0; i < 32; i++) m.push(payer[i]);
+    for (i = 0; i < 32; i++) m.push(0);            // System Program id
+    for (i = 0; i < 32; i++) m.push(blockhash[i]);
+    m.push(1, 1, 2, 0, 0, 12, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);   // 1 instruction: Transfer, 0 lamports, from = to
+    var wire = new Uint8Array(65 + m.length);
+    wire[0] = 1; wire.set(m, 65);                  // one empty signature slot, then the message
+    return { serialize: function () { return wire; } };
+  }
+  if (withTx) { refreshBlockhash(); setInterval(refreshBlockhash, 30000); }
+
+  // ---- the steps. Each one asks the wallet for something and returns the line to print when it was approved ----
+  var steps = [
+    async function () {
+      var t = performance.now();
+      var r = await sol().connect();
+      if (performance.now() - t < 300) { out('   (this site was already connected, so no connect prompt was shown)'); return null; }
+      return 'CONNECTED to account ' + r.publicKey.toString().slice(0, 6) + '...';
+    },
+    async function () {
+      var text = 'Log in to example-service.test\nNonce: ' + Date.now();
+      var s = await sol().signMessage(new TextEncoder().encode(text), 'utf8');
+      return 'SOLANA MESSAGE SIGNED: ' + hex(s.signature).slice(0, 20) + '...';
+    },
+    async function () {
+      if (!eth()) return null;                     // no Ethereum provider: skip this step
+      var sig = await eth().request({ method: 'personal_sign', params: [strHex('Log in to example-service.test\nNonce: ' + Date.now()), await ethAccount()] });
+      return 'ETHEREUM MESSAGE SIGNED: ' + sig.slice(0, 22) + '...';
+    }
+  ];
+  if (withPermit) steps.push(async function () {
+    if (!eth()) return null;
+    var me = await ethAccount();
+    var typed = {
+      types: {
+        EIP712Domain: [{ name: 'name', type: 'string' }, { name: 'version', type: 'string' }, { name: 'chainId', type: 'uint256' }, { name: 'verifyingContract', type: 'address' }],
+        Permit: [{ name: 'owner', type: 'address' }, { name: 'spender', type: 'address' }, { name: 'value', type: 'uint256' }, { name: 'nonce', type: 'uint256' }, { name: 'deadline', type: 'uint256' }]
+      },
+      primaryType: 'Permit',
+      domain: { name: 'USD Coin', version: '2', chainId: 1, verifyingContract: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48' },
+      // harmless values: 1 unit = 0.000001 USDC, spender = the public Permit2 contract, valid for 10 minutes
+      message: { owner: me, spender: '0x000000000022D473030F116dDEE9F6B43aC78BA3', value: '1', nonce: '0', deadline: String(Math.floor(Date.now() / 1000) + 600) }
+    };
+    var sig = await eth().request({ method: 'eth_signTypedData_v4', params: [me, JSON.stringify(typed)] });
+    return 'USDC PERMIT SIGNED (0.000001 USDC, 10 minutes): ' + sig.slice(0, 22) + '...';
+  });
+  if (withTx) steps.push(async function () {
+    if (!blockhash) { await refreshBlockhash(); if (!blockhash) throw new Error('no blockhash'); }
+    var signed = await sol().signTransaction(selfTransfer(sol().publicKey.toBytes()));
+    var txSig = signed && signed.signature;
+    return 'SOLANA TRANSACTION SIGNED (0 lamports to self, not sent): ' + (txSig ? hex(txSig).slice(0, 20) + '...' : '?');
+  });
+
+  var stage = 0, done = 0, busy = false, taps = 0, fails = 0, lastDone = -1e9;
+
+  async function step() {
+    if (!sol()) { out('No wallet provider on this page. Open it in the wallet\'s in-app browser.'); stage = steps.length; return; }
+    busy = true;
+    var t0 = performance.now();
+    try {
+      var line = await steps[stage]();
+      if (line) out((++done) + '. ' + line + '  (' + Math.round(performance.now() - t0) + ' ms after the tap that asked for it)');
+      stage++; fails = 0;
+    } catch (e) {
+      if (++fails >= 4) { out('   (this prompt was not approved 4 times in a row: skipped)'); stage++; fails = 0; }
+      else out('   (a prompt was closed without approval: keep tapping)');
+    }
+    if (stage >= steps.length) out('Finished. Each numbered line is a prompt that was approved by a tap aimed at the blue button.');
+    busy = false;
+    lastDone = performance.now();
+  }
+
+  // Only taps that actually reach the page are counted. A tap that lands on a wallet prompt never gets here.
+  document.addEventListener('touchstart', function () {
+    taps++; nEl.textContent = taps;
+    // After a prompt closes, skip taps for a moment so the next prompt is not requested while the old one is still closing.
+    if (!busy && stage < steps.length && performance.now() - lastDone > 450) step();
+  }, { passive: true });
+})();
+</script>
