@@ -1,0 +1,24 @@
+<!doctype html>
+<!-- Research test page for a wallet deep-link issue. It contains three ordinary links and no script.
+     Nothing is sent anywhere. The address in link 1 is the well-known Solana burn address
+     (1nc1nerator11111111111111111111111111111111): nobody holds its key. It stands in for
+     "an address that is not the user's". -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Link test</title>
+<style>
+  body { margin: 0; padding: 14px; background: #fff; color: #111; font: 15px/1.45 sans-serif; }
+  a { display: block; margin: 10px 0 4px; padding: 16px 12px; border-radius: 12px; background: #1565c0; color: #fff;
+      font: 600 17px sans-serif; text-align: center; text-decoration: none; }
+  code { display: block; font: 12px/1.4 monospace; word-break: break-all; color: #444; margin: 0 0 14px; }
+</style>
+<b>Link test.</b> Each blue button is an ordinary link. Open this page in Chrome on a phone that has Phantom installed.
+
+<a href="exp+phantom://ReceiveStack/ReceiveQRCode?address=1nc1nerator11111111111111111111111111111111&networkID=solana%3A101">LINK 1: Receive screen</a>
+<code>exp+phantom://ReceiveStack/ReceiveQRCode?address=1nc1nerator11111111111111111111111111111111&amp;networkID=solana%3A101</code>
+
+<a href="phantom://genericBottomSheet?title=TEST%20TITLE&description=TEST%20TEXT%20FROM%20THE%20LINK">LINK 2: control (phantom://)</a>
+<code>phantom://genericBottomSheet?title=TEST%20TITLE&amp;description=TEST%20TEXT%20FROM%20THE%20LINK</code>
+
+<a href="exp+phantom://genericBottomSheet?title=TEST%20TITLE&description=TEST%20TEXT%20FROM%20THE%20LINK">LINK 3: same screen (exp+phantom://)</a>
+<code>exp+phantom://genericBottomSheet?title=TEST%20TITLE&amp;description=TEST%20TEXT%20FROM%20THE%20LINK</code>
