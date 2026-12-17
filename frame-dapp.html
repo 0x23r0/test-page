@@ -1,0 +1,72 @@
+<!doctype html>
+<!--
+  Test page for a security report to Phantom (bug bounty). FRAMED page ("the dapp").
+  An ordinary page that uses the wallet: connect, sign a login message, Sign In With Solana,
+  resolve an ENS name through the wallet's Ethereum provider, and ask for a zero-value send.
+  It is meant to be shown inside frame-top.html from a different origin.
+
+  Nothing is sent anywhere. Only short status lines (no signatures) are shown to the parent page.
+-->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Frame reply test - framed dapp</title>
+<style>
+ html,body{margin:0;background:#ffe;color:#300;font:12px/1.25 monospace}
+ button{font:12px sans-serif;padding:6px 7px;margin:2px;border:1px solid #933;border-radius:6px;background:#fdd}
+ pre{margin:0;padding:4px;white-space:pre-wrap;word-break:break-all}
+</style>
+<div>
+  <button id="c">1 connect</button>
+  <button id="s">2 sign login message</button>
+  <button id="si">3 Sign In With Solana</button>
+  <button id="e">4 connect Ethereum</button>
+  <button id="r">5 resolve vitalik.eth</button>
+  <button id="t">6 send 0 ETH to vitalik.eth</button>
+</div>
+<pre id="log"></pre>
+<script>
+var L = document.getElementById('log');
+function say(m) { L.textContent += m + '\n'; try { parent.postMessage(m, '*'); } catch (e) {} }
+function fail(tag) { return function (e) { say(tag + ': REJECTED - ' + (e && (e.message || e.code))); }; }
+var SOL = window.phantom && window.phantom.solana, ETH = window.phantom && window.phantom.ethereum;
+var ACCT = null, RESOLVED = null;
+var REGISTRY = '0x00000000000C2E074eC69A0dFb2997BA6C7d2e1e';                    // ENS registry
+var NODE = 'ee6c4522aab0003e8d14cd40a6af439055fd2577951148c14b6cea9a53475835'; // namehash("vitalik.eth")
+say('framed dapp at ' + location.origin + (SOL ? '' : ' - Phantom provider not found'));
+
+document.getElementById('c').onclick = function () {
+  say('connect: asked the wallet...');
+  SOL.connect().then(function (r) { say('connect: GOT A REPLY (' + String(r.publicKey).slice(0, 6) + '...)'); }, fail('connect'));
+};
+document.getElementById('s').onclick = function () {
+  say('sign message: asked the wallet...');
+  SOL.signMessage(new TextEncoder().encode('Sign in to ' + location.hostname + ', nonce 123456')).then(function (r) {
+    say('sign message: GOT A REPLY (signature of ' + (r.signature ? r.signature.length : '?') + ' bytes)');
+  }, fail('sign message'));
+};
+document.getElementById('si').onclick = function () {
+  say('sign in: asked the wallet...');
+  SOL.signIn({ domain: location.host, statement: 'Sign in to ' + location.hostname, nonce: 'n0nce12345678' }).then(function (r) {
+    say('sign in: GOT A REPLY (' + Object.keys(r || {}).join(', ') + ')');
+  }, fail('sign in'));
+};
+function eth(m, p) { return ETH.request({ method: m, params: p || [] }); }
+document.getElementById('e').onclick = function () {
+  say('ethereum connect: asked the wallet...');
+  eth('eth_requestAccounts').then(function (a) { ACCT = a[0]; say('ethereum connect: GOT A REPLY (' + ACCT.slice(0, 8) + '...)'); }, fail('ethereum connect'));
+};
+document.getElementById('r').onclick = function () {
+  say('resolve: asking the wallet provider (2 x eth_call)...');
+  eth('eth_call', [{ to: REGISTRY, data: '0x0178b8bf' + NODE }, 'latest']).then(function (res) {
+    return eth('eth_call', [{ to: '0x' + res.slice(-40), data: '0x3b3b57de' + NODE }, 'latest']);
+  }).then(function (res) {
+    RESOLVED = '0x' + res.slice(-40);
+    say('resolve: THIS PAGE NOW BELIEVES vitalik.eth = ' + RESOLVED);
+  }, fail('resolve'));
+};
+document.getElementById('t').onclick = function () {
+  if (!ACCT || !RESOLVED) { say('send: do steps 4 and 5 first'); return; }
+  say('send: asking the wallet to send 0 ETH to ' + RESOLVED + ' ...');
+  eth('eth_sendTransaction', [{ from: ACCT, to: RESOLVED, value: '0x0' }]).then(function (h) { say('send: sent ' + h); }, fail('send'));
+};
+</script>
